@@ -525,6 +525,11 @@ namespace IMUMoCap
             base.OnClosed(e);
         }
 
+        // Latest display settings the AR app reported on connect (cmd "arConfig", raw JSON). Logged as an "ArConfig"
+        // event when it arrives during a recording and again at every condition start, so each recording says which
+        // display the participant saw (EF/IF ground perspective, lane lines, ...).
+        private string? _lastArConfig;
+
         private void HandleWsMessage(Guid clientId, string text)
         {
             try
@@ -544,6 +549,15 @@ namespace IMUMoCap
 
                     case "ReadyForCalibration":
                         Dispatcher.Invoke(() => HandleReadyForCalibration("WS: participant"));
+                        break;
+
+                    case "arConfig":
+                        Dispatcher.Invoke(() =>
+                        {
+                            _lastArConfig = text;
+                            log($"AR display config: {text}");
+                            if (_recorder.IsRecording) _recorder.RecordEvent("ArConfig", text);
+                        });
                         break;
 
                     default:
@@ -1579,6 +1593,7 @@ namespace IMUMoCap
             BtnPauseResume.Content = "Pause";
             _autoSaveStamp = null; // this condition's auto-saved CSVs get a fresh stamp
             _recorder.StartCondition(participantId, condition);
+            _recorder.RecordEvent("ArConfig", _lastArConfig ?? "none received (AR not connected yet, or an AR build without arConfig)");
             if (_warmupSkipped && !_warmup.IsComplete)
                 _recorder.RecordEvent("WarmupSkipped", $"{_warmup.GetSnapshot().StillSeconds:F1}s still of {WarmupMonitor.RequiredSeconds:F0}s");
             _shadow.Fire(Protocol.FlowEvent.StartCondition);

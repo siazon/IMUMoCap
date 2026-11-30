@@ -25,6 +25,30 @@ public class FootHudController : MonoBehaviour
     public RectTransform stoneRight;
     public Image stoneRightImage;
 
+    [Header("Ground perspective (EF and IF)")]
+    // Both conditions' graphics read as lying on a path on the ground (2026-11-30), with identical settings so the
+    // path itself is not an EF/IF difference. Tracking is 0DoF (head-locked), so nothing can really sit on the
+    // floor — anything placed below the view would follow the head and never be seen. Instead stoneRoot and
+    // footprintRoot stay in view, tilted back (top away). Units: canvas units (canvas 420 x 465, scale 0.001 →
+    // 1 unit = 1 mm at 1.5 m). Values are sent to the PC on connect (DisplayConfigJson) and logged as "ArConfig".
+    [Range(0f, 85f)] public float groundTiltDeg = 55f;  // 0 = the old upright panel
+    public float groundOffsetY = -80f;                   // shift the tilted path down a little in the view
+    public float groundOffsetZ = 0f;
+    // On a tilted plane an in-plane angle θ looks larger on screen: tan(apparent) = tan θ / cos(tilt) (10° → ~17°
+    // at 55°). With this on, every stone/footprint rotation is drawn at atan(tan θ · cos tilt) so it LOOKS like θ.
+    public bool compensatePerspective = true;
+    // Static path (no motion with the steps — motion captures attention by itself). The display is additive
+    // (optical see-through): dark colours are transparent on the glasses, so the strip is a light, faint tint.
+    public bool showLaneLines = true;
+    public float laneLineX = 270f;          // clears a 150 x 350 stone at x = ±120 rotated up to ~25° (corner ~±262)
+    public float laneLineWidth = 4f;
+    public Color laneLineColor = new Color(1f, 1f, 1f, 0.6f);
+    public bool showPathStrip = true;
+    public Color pathColor = new Color(0.85f, 0.85f, 0.8f, 0.12f);
+    public float pathMarginY = 100f;        // path starts this far behind the graphics' near end
+    public float pathAheadLength = 700f;    // and runs this far beyond their far end
+    [Range(0f, 1f)] public float pathFadeFraction = 0.4f;  // far part of the path/lines that fades out to transparent
+
     [Header("Overlay")]
     public GameObject overlayPanel;
     public TextMeshProUGUI overlayText;
@@ -62,8 +86,8 @@ public class FootHudController : MonoBehaviour
 
     // Word-count-matched (10 words each) so neither condition's pre-block instruction is
     // measurably longer/more complex to read than the other's.
-    private const string FocusReminderTextEF = "Focus on placing your foot onto the stepping stones ahead.";
-    private const string FocusReminderTextIF = "Focus on watching your own foot direction on the display.";
+    private const string FocusReminderTextEF = "Focus your attention on the stepping stones ahead of you.";
+    private const string FocusReminderTextIF = "Focus your attention on the direction that your foot points.";
 
     private string _currentState = "disconnected";
     private string _condition = "";       // "" | "EF" | "IF"
@@ -103,7 +127,86 @@ public class FootHudController : MonoBehaviour
         if (stoneRightImage != null) _stoneRightNormalColor = stoneRightImage.color;
         if (leftSolidImage != null) _leftSolidNormalColor = leftSolidImage.color;
         if (rightSolidImage != null) _rightSolidNormalColor = rightSolidImage.color;
+        CreateGroundPath(stoneRoot, stoneLeft);
+        CreateGroundPath(footprintRoot, leftSolid);
         OnStateChange("disconnected");
+    }
+
+    // Tilts one condition's root and builds the static path under it, behind its graphics (draw order: path strip,
+    // lane lines, then the scene's own stones/footprints). `sample` gives the graphics' height for the path extent.
+    private void CreateGroundPath(GameObject rootGo, RectTransform sample)
+    {
+        if (rootGo == null) return;
+        var root = (RectTransform)rootGo.transform;
+        root.localRotation = Quaternion.Euler(groundTiltDeg, 0f, 0f);
+        root.anchoredPosition3D = new Vector3(0f, groundOffsetY, groundOffsetZ);
+
+        float halfH = sample != null ? sample.sizeDelta.y / 2f : 175f;
+        float bottom = -halfH - pathMarginY, top = halfH + pathAheadLength;
+        var size = new Vector2(0f, top - bottom);
+        var pos = new Vector2(0f, (top + bottom) / 2f);
+        var fade = FadeSprite();
+        int at = 0;
+        if (showPathStrip)
+            NewPathImage(root, "PathStrip", ref at, pos, new Vector2(2f * laneLineX, size.y), pathColor, fade);
+        if (showLaneLines)
+        {
+            NewPathImage(root, "LaneLineL", ref at, new Vector2(-laneLineX, pos.y), new Vector2(laneLineWidth, size.y), laneLineColor, fade);
+            NewPathImage(root, "LaneLineR", ref at, new Vector2(laneLineX, pos.y), new Vector2(laneLineWidth, size.y), laneLineColor, fade);
+        }
+    }
+
+    private static void NewPathImage(RectTransform root, string name, ref int at, Vector2 pos, Vector2 size, Color color, Sprite sprite)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(Image));
+        var rt = (RectTransform)go.transform;
+        rt.SetParent(root, false);
+        rt.SetSiblingIndex(at++);
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = pos;
+        rt.sizeDelta = size;
+        var img = go.GetComponent<Image>();
+        img.sprite = sprite;
+        img.color = color;
+        img.raycastTarget = false;
+    }
+
+    // White vertical ramp: opaque at the near (bottom) end, fading to transparent over the far pathFadeFraction.
+    // Stretched over each path piece and tinted by its Image colour.
+    private Sprite _fadeSprite;
+    private Sprite FadeSprite()
+    {
+        if (_fadeSprite != null) return _fadeSprite;
+        const int h = 64;
+        var tex = new Texture2D(1, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+        for (int y = 0; y < h; y++)
+        {
+            float v = y / (h - 1f), fadeStart = 1f - pathFadeFraction;
+            float a = v <= fadeStart || pathFadeFraction <= 0f ? 1f : 1f - (v - fadeStart) / pathFadeFraction;
+            tex.SetPixel(0, y, new Color(1f, 1f, 1f, a));
+        }
+        tex.Apply();
+        return _fadeSprite = Sprite.Create(tex, new Rect(0, 0, 1, h), new Vector2(0.5f, 0.5f));
+    }
+
+    // In-plane rotation that looks like `deg` on the tilted ground (see compensatePerspective).
+    private Quaternion GroundRot(float deg)
+    {
+        if (!compensatePerspective || groundTiltDeg <= 0f) return Quaternion.Euler(0, 0, deg);
+        float r = Mathf.Atan(Mathf.Tan(deg * Mathf.Deg2Rad) * Mathf.Cos(groundTiltDeg * Mathf.Deg2Rad)) * Mathf.Rad2Deg;
+        return Quaternion.Euler(0, 0, r);
+    }
+
+    // Sent to the PC on every (re)connect; the PC logs it as an "ArConfig" event, so each recording says which
+    // display the participant saw.
+    public string DisplayConfigJson()
+    {
+        var c = System.Globalization.CultureInfo.InvariantCulture;
+        return "{\"cmd\":\"arConfig\",\"appVersion\":\"" + Application.version + "\"," +
+               "\"groundTiltDeg\":" + groundTiltDeg.ToString(c) + ",\"groundOffsetY\":" + groundOffsetY.ToString(c) +
+               ",\"compensatePerspective\":" + (compensatePerspective ? "true" : "false") +
+               ",\"laneLines\":" + (showLaneLines ? "true" : "false") + ",\"laneLineX\":" + laneLineX.ToString(c) +
+               ",\"pathStrip\":" + (showPathStrip ? "true" : "false") + "}";
     }
 
     // IF live mode only: revert a foot to its idle pose if it hasn't heard a live/fpa update in
@@ -283,12 +386,12 @@ public class FootHudController : MonoBehaviour
 
         if (!msg.angleLIsNaN && leftSolid != null)
         {
-            leftSolid.localRotation = Quaternion.Euler(0, 0, msg.angleL);
+            leftSolid.localRotation = GroundRot(msg.angleL);
             _lastLeftLiveActivityTime = Time.time;
         }
         if (!msg.angleRIsNaN && rightSolid != null)
         {
-            rightSolid.localRotation = Quaternion.Euler(0, 0, -msg.angleR);
+            rightSolid.localRotation = GroundRot(-msg.angleR);
             _lastRightLiveActivityTime = Time.time;
         }
     }
@@ -346,7 +449,7 @@ public class FootHudController : MonoBehaviour
     private void ShowScreeningStone(RectTransform stone, Image img, float rotation, string color, System.Action resetNeutral, string scaleResetMethod)
     {
         if (stone == null) return;
-        stone.localRotation = Quaternion.Euler(0, 0, rotation);
+        stone.localRotation = GroundRot(rotation);
         if (color == "on" || color == "off") PulseStone(stone, img, color == "on", scaleResetMethod);
         else resetNeutral();
     }
@@ -360,7 +463,7 @@ public class FootHudController : MonoBehaviour
             return;
         }
         resetNeutral();
-        solid.localRotation = Quaternion.Euler(0, 0, rotation);
+        solid.localRotation = GroundRot(rotation);
     }
 
     // Operator redid the current stage — reset locally-tracked progress display.
@@ -467,8 +570,8 @@ public class FootHudController : MonoBehaviour
     // right foot (top-down view), so all right-foot rotations below are negated (stone, live angle, fpa error).
     private void ApplyStoneTargets()
     {
-        if (stoneLeft != null) stoneLeft.localRotation = Quaternion.Euler(0, 0, SignedTargetAngle(_targetL, _directionL));
-        if (stoneRight != null) stoneRight.localRotation = Quaternion.Euler(0, 0, -SignedTargetAngle(_targetR, _directionR));
+        if (stoneLeft != null) stoneLeft.localRotation = GroundRot(SignedTargetAngle(_targetL, _directionL));
+        if (stoneRight != null) stoneRight.localRotation = GroundRot(-SignedTargetAngle(_targetR, _directionR));
     }
 
     private static float SignedTargetAngle(float target, string direction) =>
@@ -542,7 +645,7 @@ public class FootHudController : MonoBehaviour
         }
 
         solid.gameObject.SetActive(true);
-        solid.localRotation = Quaternion.Euler(0, 0, angle);
+        solid.localRotation = GroundRot(angle);
         solid.localScale = Vector3.one * PulseScale;
         solidImg.color = onTarget ? FeedbackColors.OnTarget : FeedbackColors.OffTarget;
 

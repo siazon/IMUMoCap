@@ -190,6 +190,19 @@ rotation/color persistence differs per mode:
   fallback (unlike `"live"`) — persisting the last result indefinitely is the intended behavior,
   not a bug to guard against.
 
+**Ground perspective, EF and IF (2026-11-30)**: `FootHudController.CreateGroundPath()` (called from `Start` for
+both `stoneRoot` and `footprintRoot`, with the same settings) makes the graphics read as lying on a path on the
+ground. Tracking is 0DoF (head-locked), so nothing can really sit on the floor — anything placed below the view
+would follow the head and never be seen; instead each root stays in view, tilted back by `groundTiltDeg` (default
+55°, top away) and shifted by `groundOffsetY/Z`. Behind the scene's graphics it creates `PathStrip` (light, faint
+`pathColor` — the display is additive, dark colours are transparent on the glasses) and `LaneLineL/R` at
+x = ±`laneLineX` (270), all stretched over a generated white ramp sprite so their far `pathFadeFraction` fades out.
+Everything is static. **Perspective compensation** (`compensatePerspective`, default on): every stone/footprint
+rotation goes through `GroundRot(θ)` = atan(tan θ · cos tilt), so on the tilted plane the angle *looks* like θ
+(uncompensated, 10° would look ~17° at 55°). EF shows only the nearest pair of stones. On every (re)connect the AR
+client sends `{"cmd":"arConfig", ...}` (`DisplayConfigJson()`: app version, tilt, offset, compensation, lane lines,
+path) and the PC records it as an `ArConfig` event at each condition start.
+
 **Dwell-time symmetry (EF/IF)**: EF's stone is visible for the entire block by design (fixed
 target cue). IF's footprint previously was hidden by default and only shown during its 0.35s
 terminal flash — an asymmetry in on-screen dwell time between conditions, independent of the

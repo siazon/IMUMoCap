@@ -79,6 +79,9 @@ public class FootWebSocketClient : MonoBehaviour
                 _ = Task.Run(() => ReceiveLoop(gen));
                 if (enableHeartbeat)
                     _ = Task.Run(HeartbeatLoop);
+                // tell the PC which display settings this build uses (logged as an "ArConfig" event)
+                if (hudController != null)
+                    mainThreadActions.Enqueue(() => _ = SendTextAsync(hudController.DisplayConfigJson()));
             }
             catch (Exception ex)
             {

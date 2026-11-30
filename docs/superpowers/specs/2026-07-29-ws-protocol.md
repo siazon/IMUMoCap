@@ -243,6 +243,19 @@ Sent back to the pinging client only (not broadcast).
 { "cmd": "ReadyForCalibration" }
 ```
 
+### `arConfig` (2026-11-30)
+
+Sent by the AR app on every (re)connect: the display settings of this build (`FootHudController.DisplayConfigJson`).
+PC keeps the latest one, logs it, and records it as an `ArConfig` event at every condition start (and immediately
+if it arrives during a recording), so each recording states which display the participant saw.
+
+```json
+{ "cmd": "arConfig", "appVersion": "0.1", "groundTiltDeg": 55, "groundOffsetY": -80,
+  "compensatePerspective": true, "laneLines": true, "laneLineX": 270, "pathStrip": true }
+```
+
+An AR build without this message leaves the event as "none received ...".
+
 ### `continueTraining` — new
 
 Sent when the participant taps the Continue button after the Training2→3 rest period.
