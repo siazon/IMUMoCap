@@ -4,7 +4,7 @@
 
 ## 1. 项目是什么
 
-IMUMoCap 是一个基于 Xsens MTw Awinda 无线 IMU 传感器的**步态分析实验系统**,核心场景是评估/训练受试者的 **足部前进角 (Foot Progression Angle, FPA)**:先做静态标定和基线采集,得到受试者个性化的目标角度,再在训练阶段给受试者实时反馈(EF = 显式反馈 / IF = 隐式反馈两种实验条件),同时通过 WebSocket 把状态和角度数据广播给一个 **AR 头显客户端** 做可视化。
+IMUMoCap 是一个基于 Xsens MTw Awinda 无线 IMU 传感器的**步态分析实验系统**,核心场景是评估/训练受试者的 **足部前进角 (Foot Progression Angle, FPA)**:先做静态标定和基线采集,得到受试者个性化的目标角度,再在训练阶段给受试者实时反馈(EF = External Focus 外部注意焦点:前方踏脚石显示目标朝向 / IF = Internal Focus 内部注意焦点:脚印显示自己的足偏角误差,两种实验条件;2026-11-30 更正,此前误写为"显式 / 隐式反馈",设计理由见 `docs/study_design_ef_vs_if.md`),同时通过 WebSocket 把状态和角度数据广播给一个 **AR 头显客户端** 做可视化。
 
 系统分两部分,**均已在仓库内实现**:
 - **PC 端后端 = WPF 桌面应用**(`IMUMoCap/`,完整实现,含 UI,详见第 3 节)
