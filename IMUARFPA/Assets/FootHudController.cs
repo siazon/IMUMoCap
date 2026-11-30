@@ -41,6 +41,7 @@ public class FootHudController : MonoBehaviour
     // (optical see-through): dark colours are transparent on the glasses, so the strip is a light, faint tint.
     public bool showLaneLines = true;
     public float laneLineX = 270f;          // clears a 150 x 350 stone at x = ±120 rotated up to ~25° (corner ~±262)
+                                            // and a 136 x 376 footprint rotated up to ~20° (corner ~±248)
     public float laneLineWidth = 4f;
     public Color laneLineColor = new Color(1f, 1f, 1f, 0.6f);
     public bool showPathStrip = true;
@@ -127,21 +128,22 @@ public class FootHudController : MonoBehaviour
         if (stoneRightImage != null) _stoneRightNormalColor = stoneRightImage.color;
         if (leftSolidImage != null) _leftSolidNormalColor = leftSolidImage.color;
         if (rightSolidImage != null) _rightSolidNormalColor = rightSolidImage.color;
-        CreateGroundPath(stoneRoot, stoneLeft);
-        CreateGroundPath(footprintRoot, leftSolid);
+        // one path extent for both conditions (from the taller of stones / footprints), so the paths are identical
+        float halfH = Mathf.Max(stoneLeft != null ? stoneLeft.sizeDelta.y : 0f, leftSolid != null ? leftSolid.sizeDelta.y : 0f) / 2f;
+        CreateGroundPath(stoneRoot, halfH);
+        CreateGroundPath(footprintRoot, halfH);
         OnStateChange("disconnected");
     }
 
     // Tilts one condition's root and builds the static path under it, behind its graphics (draw order: path strip,
-    // lane lines, then the scene's own stones/footprints). `sample` gives the graphics' height for the path extent.
-    private void CreateGroundPath(GameObject rootGo, RectTransform sample)
+    // lane lines, then the scene's own stones/footprints). `halfH` = half the graphics' height, for the path extent.
+    private void CreateGroundPath(GameObject rootGo, float halfH)
     {
         if (rootGo == null) return;
         var root = (RectTransform)rootGo.transform;
         root.localRotation = Quaternion.Euler(groundTiltDeg, 0f, 0f);
         root.anchoredPosition3D = new Vector3(0f, groundOffsetY, groundOffsetZ);
 
-        float halfH = sample != null ? sample.sizeDelta.y / 2f : 175f;
         float bottom = -halfH - pathMarginY, top = halfH + pathAheadLength;
         var size = new Vector2(0f, top - bottom);
         var pos = new Vector2(0f, (top + bottom) / 2f);

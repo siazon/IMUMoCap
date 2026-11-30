@@ -202,6 +202,7 @@ rotation goes through `GroundRot(θ)` = atan(tan θ · cos tilt), so on the tilt
 (uncompensated, 10° would look ~17° at 55°). EF shows only the nearest pair of stones. On every (re)connect the AR
 client sends `{"cmd":"arConfig", ...}` (`DisplayConfigJson()`: app version, tilt, offset, compensation, lane lines,
 path) and the PC records it as an `ArConfig` event at each condition start.
+**Equal graphic size (2026-11-30)**: FootL/R in the scene are 136 x 376 (was 100 x 300), StoneL/R stay 150 x 350 — each at its sprite's native aspect (stone 2.36, foot 2.76; `preserveAspect` is off, so the box sets the shape) and with the same coloured area (~34,800 units², opaque fraction 0.66 / 0.68), so the on/off-target colour is equally salient in both conditions. The path extent uses the taller graphic for both roots, so the paths match.
 
 **Dwell-time symmetry (EF/IF)**: EF's stone is visible for the entire block by design (fixed
 target cue). IF's footprint previously was hidden by default and only shown during its 0.35s
