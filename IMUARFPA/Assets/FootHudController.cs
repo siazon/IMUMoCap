@@ -37,6 +37,11 @@ public class FootHudController : MonoBehaviour
     // On a tilted plane an in-plane angle θ looks larger on screen: tan(apparent) = tan θ / cos(tilt) (10° → ~17°
     // at 55°). With this on, every stone/footprint rotation is drawn at atan(tan θ · cos tilt) so it LOOKS like θ.
     public bool compensatePerspective = true;
+    // Perceived-slant gain g (2026-12-01): how much of the tilt the viewer is assumed to see. 0 = viewers judge the
+    // on-screen angle (full compensation above); 1 = they see a real floor (no compensation needed). Drawn in-plane
+    // angle: tan θd = tan θ · cos t / cos(g·t). Measure g with the screening's angle-estimate pages
+    // (P{id}_VisualScreening.json, AngleEstimates[].Gain) before changing it; logged in arConfig.
+    [Range(0f, 1f)] public float perceivedSlantGain = 0f;
     // Static path (no motion with the steps — motion captures attention by itself). The display is additive
     // (optical see-through): dark colours are transparent on the glasses, so the strip is a light, faint tint.
     public bool showLaneLines = true;
@@ -191,11 +196,12 @@ public class FootHudController : MonoBehaviour
         return _fadeSprite = Sprite.Create(tex, new Rect(0, 0, 1, h), new Vector2(0.5f, 0.5f));
     }
 
-    // In-plane rotation that looks like `deg` on the tilted ground (see compensatePerspective).
+    // In-plane rotation that looks like `deg` on the tilted ground (see compensatePerspective, perceivedSlantGain).
     private Quaternion GroundRot(float deg)
     {
         if (!compensatePerspective || groundTiltDeg <= 0f) return Quaternion.Euler(0, 0, deg);
-        float r = Mathf.Atan(Mathf.Tan(deg * Mathf.Deg2Rad) * Mathf.Cos(groundTiltDeg * Mathf.Deg2Rad)) * Mathf.Rad2Deg;
+        float t = groundTiltDeg * Mathf.Deg2Rad;
+        float r = Mathf.Atan(Mathf.Tan(deg * Mathf.Deg2Rad) * Mathf.Cos(t) / Mathf.Cos(perceivedSlantGain * t)) * Mathf.Rad2Deg;
         return Quaternion.Euler(0, 0, r);
     }
 
@@ -207,6 +213,7 @@ public class FootHudController : MonoBehaviour
         return "{\"cmd\":\"arConfig\",\"appVersion\":\"" + Application.version + "\"," +
                "\"groundTiltDeg\":" + groundTiltDeg.ToString(c) + ",\"groundOffsetY\":" + groundOffsetY.ToString(c) +
                ",\"compensatePerspective\":" + (compensatePerspective ? "true" : "false") +
+               ",\"perceivedSlantGain\":" + perceivedSlantGain.ToString(c) +
                ",\"laneLines\":" + (showLaneLines ? "true" : "false") + ",\"laneLineX\":" + laneLineX.ToString(c) +
                ",\"pathStrip\":" + (showPathStrip ? "true" : "false") + "}";
     }

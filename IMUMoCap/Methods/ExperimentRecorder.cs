@@ -80,14 +80,15 @@ namespace IMUMoCap.Methods
         }
 
         /// <summary>Records a screening outcome: overwrites the latest result and appends to Attempts (audit trail).</summary>
-        public static void SaveScreeningResult(string participantId, bool passed)
+        public static void SaveScreeningResult(string participantId, bool passed,
+                                               List<AngleEstimate>? angleEstimates = null, string? arConfig = null)
         {
             Directory.CreateDirectory(Path.Combine(DataRoot, $"P{participantId}"));
             var rec = ReadScreeningRecord(participantId) ?? new ScreeningRecord();
             var now = DateTime.UtcNow;
             rec.Result = passed ? "Pass" : "Fail";
             rec.TimestampUtc = now;
-            rec.Attempts.Add(new ScreeningAttempt { TimestampUtc = now, Result = rec.Result });
+            rec.Attempts.Add(new ScreeningAttempt { TimestampUtc = now, Result = rec.Result, AngleEstimates = angleEstimates, ArConfig = arConfig });
             File.WriteAllText(ScreeningFilePath(participantId),
                 JsonSerializer.Serialize(rec, new JsonSerializerOptions { WriteIndented = true }), Encoding.UTF8);
         }
@@ -341,5 +342,7 @@ namespace IMUMoCap.Methods
     {
         public DateTime TimestampUtc { get; set; }
         public string Result { get; set; } = "";
+        public List<AngleEstimate>? AngleEstimates { get; set; }
+        public string? ArConfig { get; set; }
     }
 }

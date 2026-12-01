@@ -155,7 +155,11 @@ namespace IMUMoCap
         // both feet; the AR client negates the right foot when rotating. Colors: neutral | on (green) | off (red).
         // Hint is operator-only (shown on the PC panel, never sent to AR): what the page shows + what to ask,
         // so the participant answers from what they see and every operator asks the same thing.
-        private sealed record ScreeningPage(string Kind, float AngleL, float AngleR, string ColorL, string ColorR, string Hint);
+        // AskAngle pages (2026-12-01): the participant estimates the stones' angle; the operator types it in, and the
+        // answers go to P{id}_VisualScreening.json with the implied perceived-slant gain g, to check the AR perspective
+        // compensation (docs/study_design_ef_vs_if.md §3). Both stones show the same angle, in a mixed order.
+        private sealed record ScreeningPage(string Kind, float AngleL, float AngleR, string ColorL, string ColorR, string Hint,
+                                            bool AskAngle = false);
         private static readonly ScreeningPage[] ScreeningPages =
         {
             new("EF", -10, -10, "neutral", "neutral", "EF stones · toe-in 10° · neutral color\nAsk: Do the toes of both stones point in or out?"),
@@ -166,7 +170,15 @@ namespace IMUMoCap
             new("IF",  15,  15, "on",  "on",          "IF footprints · +15° toe-out · green/green\nAsk: Pointing in or out? What color?"),
             new("IF", -15, -15, "off", "off",         "IF footprints · -15° toe-in · red/red\nAsk: Pointing in or out? What color?"),
             new("IF", -10,  10, "on",  "off",         "IF footprints · left -10° green / right +10° red\nAsk: Which way does each footprint point, and what color?"),
+            new("EF", -15, -15, "neutral", "neutral", AngleHint(15), AskAngle: true),
+            new("EF",  -5,  -5, "neutral", "neutral", AngleHint(5),  AskAngle: true),
+            new("EF", -20, -20, "neutral", "neutral", AngleHint(20), AskAngle: true),
+            new("EF", -10, -10, "neutral", "neutral", AngleHint(10), AskAngle: true),
         };
+        private static string AngleHint(int deg) =>
+            $"EF stones · angle estimate · toe-in {deg}° (don't tell the participant)\n" +
+            "Ask: About how many degrees does each stone turn inward from straight ahead? Type the answer below.";
+        private readonly Dictionary<int, string> _screeningAnswers = new();
         private bool _screeningActive = false;
         private int _screeningPage = 0;
         private string _screeningParticipantId = "";
@@ -174,6 +186,7 @@ namespace IMUMoCap
         public MainWindow()
         {
             InitializeComponent();
+            PreviewKeyDown += ScreeningArrowKeys;
             this.DataContext = _content;
 
             _wsServer = new WebSocketBroadcastServer();
@@ -1413,10 +1426,22 @@ namespace IMUMoCap
             _screeningActive = true;
             _screeningParticipantId = participantId;
             _screeningPage = 0;
+            _screeningAnswers.Clear();
             ScreeningPanel.Visibility = Visibility.Visible;
             TxtScreeningHint.Visibility = Visibility.Visible;
             log($"Visual screening started for P{participantId}.");
             ShowScreeningPage();
+        }
+
+        // Left/Right arrow = previous/next screening page while screening is active (window-wide, so it works whatever
+        // has focus). Also from the angle-estimate box, so the operator can type the answer and press → ; any other
+        // text box keeps its normal caret keys. Handled, so the arrows don't also change e.g. the Condition combo box.
+        private void ScreeningArrowKeys(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            if (!_screeningActive || (e.Key != System.Windows.Input.Key.Left && e.Key != System.Windows.Input.Key.Right)) return;
+            if (System.Windows.Input.Keyboard.FocusedElement is TextBox box && box != TxtScreeningAngle) return;
+            MoveScreeningPage(e.Key == System.Windows.Input.Key.Left ? -1 : 1);
+            e.Handled = true;
         }
 
         private void BtnScreeningPrev_Click(object sender, RoutedEventArgs e) => MoveScreeningPage(-1);
@@ -1427,6 +1452,7 @@ namespace IMUMoCap
         private void MoveScreeningPage(int delta)
         {
             if (!_screeningActive) return;
+            KeepScreeningAnswer();
             _screeningPage = Math.Clamp(_screeningPage + delta, 0, ScreeningPages.Length - 1);
             ShowScreeningPage();
         }
@@ -1435,6 +1461,9 @@ namespace IMUMoCap
         {
             TxtScreeningPage.Text = $"{_screeningPage + 1} / {ScreeningPages.Length}";
             TxtScreeningHint.Text = ScreeningPages[_screeningPage].Hint;
+            bool ask = ScreeningPages[_screeningPage].AskAngle;
+            ScreeningAnglePanel.Visibility = ask ? Visibility.Visible : Visibility.Collapsed;
+            TxtScreeningAngle.Text = ask && _screeningAnswers.TryGetValue(_screeningPage, out var answer) ? answer : "";
             if (_wsServer == null) return;
             _ = _wsServer.BroadcastJsonAsync(ScreeningPayload());
             LogArEvent($"type=screening  page={_screeningPage + 1}/{ScreeningPages.Length}  kind={ScreeningPages[_screeningPage].Kind}");
@@ -1460,9 +1489,49 @@ namespace IMUMoCap
         private void FinishScreening(bool passed)
         {
             if (!_screeningActive) return;
-            Methods.ExperimentRecorder.SaveScreeningResult(_screeningParticipantId, passed);
-            log($"Visual screening for P{_screeningParticipantId}: {(passed ? "PASS" : "FAIL")}.");
+            KeepScreeningAnswer();
+            var estimates = ScreeningAngleEstimates();
+            Methods.ExperimentRecorder.SaveScreeningResult(_screeningParticipantId, passed, estimates.Count > 0 ? estimates : null, _lastArConfig);
+            log($"Visual screening for P{_screeningParticipantId}: {(passed ? "PASS" : "FAIL")}." +
+                (estimates.Count > 0 ? " Angle estimates: " + string.Join(", ", estimates.Select(e =>
+                    $"{e.ShownDeg:F0}°→{e.EstimateDeg:F1}° (g {(e.Gain is double g ? g.ToString("F2") : "n/a")})")) : ""));
             EndScreening();
+        }
+
+        private void KeepScreeningAnswer()
+        {
+            if (ScreeningPages[_screeningPage].AskAngle) _screeningAnswers[_screeningPage] = TxtScreeningAngle.Text.Trim();
+        }
+
+        // Typed answers → estimates; g needs the AR display settings (arConfig): tilt, compensation on/off and the g it
+        // used. Compensation off is the model with g0 = 1 (the in-plane angle drawn as-is).
+        private List<Methods.AngleEstimate> ScreeningAngleEstimates()
+        {
+            double? tilt = null, g0 = null;
+            if (_lastArConfig != null)
+            {
+                try
+                {
+                    var root = JsonDocument.Parse(_lastArConfig).RootElement;
+                    tilt = root.TryGetProperty("groundTiltDeg", out var t) ? t.GetDouble() : null;
+                    bool comp = root.TryGetProperty("compensatePerspective", out var c) && c.GetBoolean();
+                    g0 = !comp ? 1 : root.TryGetProperty("perceivedSlantGain", out var g) ? g.GetDouble() : 0;
+                }
+                catch (Exception ex) { log($"Screening: can't read arConfig ({ex.Message}); estimates saved without g."); }
+            }
+            var list = new List<Methods.AngleEstimate>();
+            foreach (var (page, text) in _screeningAnswers.OrderBy(kv => kv.Key))
+            {
+                if (!double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var est))
+                    continue;
+                double shown = Math.Abs(ScreeningPages[page].AngleL);
+                list.Add(new Methods.AngleEstimate
+                {
+                    ShownDeg = shown, EstimateDeg = est,
+                    Gain = tilt is double tt && g0 is double gg ? Methods.ScreeningAngle.EstimateSlantGain(shown, est, tt, gg) : null,
+                });
+            }
+            return list;
         }
 
         private void EndScreening()
@@ -1470,6 +1539,7 @@ namespace IMUMoCap
             _screeningActive = false;
             ScreeningPanel.Visibility = Visibility.Collapsed;
             TxtScreeningHint.Visibility = Visibility.Collapsed;
+            ScreeningAnglePanel.Visibility = Visibility.Collapsed;
             // The AR client leaves screening on any state message — restore whatever it was showing before.
             BroadcastArState(_lastState, _lastReason, _lastRestDurationSec, _lastBlock);
         }

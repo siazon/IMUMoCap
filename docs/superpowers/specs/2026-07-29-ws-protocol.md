@@ -251,7 +251,7 @@ if it arrives during a recording), so each recording states which display the pa
 
 ```json
 { "cmd": "arConfig", "appVersion": "0.1", "groundTiltDeg": 55, "groundOffsetY": -80,
-  "compensatePerspective": true, "laneLines": true, "laneLineX": 270, "pathStrip": true }
+  "compensatePerspective": true, "perceivedSlantGain": 0, "laneLines": true, "laneLineX": 270, "pathStrip": true }
 ```
 
 An AR build without this message leaves the event as "none received ...".

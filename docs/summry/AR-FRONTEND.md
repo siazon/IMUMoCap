@@ -197,7 +197,10 @@ would follow the head and never be seen; instead each root stays in view, tilted
 55°, top away) and shifted by `groundOffsetY/Z`. Behind the scene's graphics it creates `PathStrip` (light, faint
 `pathColor` — the display is additive, dark colours are transparent on the glasses) and `LaneLineL/R` at
 x = ±`laneLineX` (270), all stretched over a generated white ramp sprite so their far `pathFadeFraction` fades out.
-Everything is static. **Perspective compensation** (`compensatePerspective`, default on): every stone/footprint
+Everything is static. **Perceived-slant gain** (`perceivedSlantGain` g, 2026-12-01, default 0): the drawn in-plane angle is
+atan(tan θ · cos t / cos(g·t)) — g = 0 is the full compensation below, g = 1 none; set it only from the screening's
+angle-estimate pages (`AngleEstimates[].Gain` in `P{id}_VisualScreening.json`). **Perspective compensation**
+(`compensatePerspective`, default on): every stone/footprint
 rotation goes through `GroundRot(θ)` = atan(tan θ · cos tilt), so on the tilted plane the angle *looks* like θ
 (uncompensated, 10° would look ~17° at 55°). EF shows only the nearest pair of stones. On every (re)connect the AR
 client sends `{"cmd":"arConfig", ...}` (`DisplayConfigJson()`: app version, tilt, offset, compensation, lane lines,

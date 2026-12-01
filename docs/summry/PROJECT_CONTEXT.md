@@ -240,7 +240,7 @@ ImuFrameCollector          (3 IMU 按 PacketId 打包同步为 ImuFrameBundle,�
   - `RunConfig`(Meta 里,Start Condition 时快照):`AppVersion`(含 git commit)、`PipelineParams` 全部属性、`Constants`(Rest 时长、超时、容差、`UpdateRateHz`、`SupportedUpdateRatesHz`、`AssumedSampleRateHz` 等)。
   - 已知缺口:IMU 掉线/重连没有流程处理(不暂停、不通知 AR,flow-review §2-18 待办)。
 - QoE CSV 路径已预留(`CurrentQoeFilePath`)但**目前代码中未见实际写入**
-- `P{id}_VisualScreening.json`(按参与者而非按 condition):`{Result: "Pass"|"Fail", TimestampUtc, Attempts:[{TimestampUtc, Result}]}`,最新结果覆盖 `Result`,每次标注追加进 `Attempts`(审计);Fail 后重新排查并 Pass 即可,无需手改文件
+- `P{id}_VisualScreening.json`(按参与者而非按 condition):`{Result: "Pass"|"Fail", TimestampUtc, Attempts:[{TimestampUtc, Result, AngleEstimates?:[{ShownDeg, EstimateDeg, Gain}], ArConfig?}]}`(后两项 2026-12-01 起,来自角度估计页),最新结果覆盖 `Result`,每次标注追加进 `Attempts`(审计);Fail 后重新排查并 Pass 即可,无需手改文件
 - `P{id}_{cond}_LiveVsFpaConsistency.csv`(`WriteLiveVsFpaConsistency`):每个脚每次 fpa 结算写一行(`PacketId,TsUtcMs,Foot,LiveAngleDeg,FpaErrorDeg,FpaDeg,TargetDeg`),记录该脚最近一次 `live` 角度与最终 fpa 的对比,供事后一致性分析(Task 15),UI 不显示;EF 条件或 IF 首个 live 帧之前 `LiveAngleDeg` 为 NaN
 - 文件存于 `Data/P{participantId}/`;Restart Condition 归档的旧文件在其子目录 `Aborted/{UTC 时间戳}/`(子文件夹而非改名,避免被 `*_Session.csv` 通配符判为"已通过 Screening"或被分析脚本的 `*.csv` 误捡)。Redo 时 `StageTimings[stage]` 起点重置,只反映最后一次尝试
 
